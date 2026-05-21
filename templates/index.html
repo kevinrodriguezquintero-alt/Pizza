@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Domino's Pizza Palmira — K-Means</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+  <!-- ── ENCABEZADO ── -->
+  <header>
+    <div class="header-inner">
+      <div class="logo-wrap">
+        <span class="logo-dot red"></span>
+        <span class="logo-dot blue"></span>
+      </div>
+      <div>
+        <h1>Domino's Pizza <span class="city">Palmira</span></h1>
+        <p class="subtitle">Análisis de ubicación óptima con K-Means</p>
+      </div>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ── TIENDAS ACTUALES ── -->
+    <section class="card info-card">
+      <h2 class="section-title">Tiendas actuales</h2>
+      <div class="store-grid">
+        <div class="store-item">
+          <span class="store-icon red-dot">&#9670;</span>
+          <div>
+            <strong>Zamorano</strong>
+            <small>3.549839, -76.293976</small>
+          </div>
+        </div>
+        <div class="store-item">
+          <span class="store-icon red-dot">&#9670;</span>
+          <div>
+            <strong>La Italia</strong>
+            <small>3.507745, -76.299096</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── CARGA DE ARCHIVO ── -->
+    <section class="card upload-card">
+      <h2 class="section-title">Cargar datos de clientes</h2>
+      <p class="hint">El archivo debe tener columnas <code>latitud</code> y <code>longitud</code>. Se aceptan CSV y Excel.</p>
+
+      <div class="drop-zone" id="dropZone">
+        <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 12l-4-4-4 4M12 8v8"/>
+        </svg>
+        <p>Arrastra tu archivo aquí</p>
+        <p class="or">— o —</p>
+        <label for="fileInput" class="btn-secondary">Seleccionar archivo</label>
+        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" />
+        <p class="file-name" id="fileName">Ningún archivo seleccionado</p>
+      </div>
+
+      <button class="btn-primary" id="analyzeBtn" disabled>Analizar</button>
+    </section>
+
+    <!-- ── LOADER ── -->
+    <div class="loader-wrap" id="loader" hidden>
+      <div class="spinner"></div>
+      <p>Procesando datos…</p>
+    </div>
+
+    <!-- ── ERROR ── -->
+    <div class="error-box" id="errorBox" hidden></div>
+
+    <!-- ── RESULTADOS ── -->
+    <section class="results" id="results" hidden>
+
+      <h2 class="section-title center">Resultados del análisis</h2>
+
+      <!-- Métricas resumen -->
+      <div class="metrics-grid" id="metricsGrid"></div>
+
+      <!-- Tabla de clientes -->
+      <div class="card">
+        <h3>Distribución de clientes</h3>
+        <table class="data-table" id="clientTable">
+          <thead>
+            <tr>
+              <th>Tienda</th>
+              <th>Situación actual</th>
+              <th>Propuesta nueva</th>
+              <th>Variación</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <!-- Nueva tienda -->
+      <div class="card new-store-card" id="newStoreCard">
+        <span class="star">&#9733;</span>
+        <div>
+          <strong>Ubicación sugerida — Nueva tienda</strong>
+          <p id="newStoreCoords"></p>
+        </div>
+      </div>
+
+      <!-- Gráfica -->
+      <div class="card chart-card">
+        <h3>Visualización geográfica</h3>
+        <img id="chartImg" src="" alt="Gráfica K-Means" />
+      </div>
+
+    </section>
+  </main>
+
+  <footer>
+    <p>Taller K-Means · Domino's Pizza Palmira · 2026</p>
+  </footer>
+
+  <script>
+    const dropZone   = document.getElementById("dropZone");
+    const fileInput  = document.getElementById("fileInput");
+    const fileName   = document.getElementById("fileName");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const loader     = document.getElementById("loader");
+    const errorBox   = document.getElementById("errorBox");
+    const results    = document.getElementById("results");
+
+    let selectedFile = null;
+
+    function setFile(file) {
+      selectedFile = file;
+      fileName.textContent = file.name;
+      analyzeBtn.disabled = false;
+    }
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files[0]) setFile(fileInput.files[0]);
+    });
+
+    dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+    dropZone.addEventListener("dragleave", ()  => dropZone.classList.remove("drag-over"));
+    dropZone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropZone.classList.remove("drag-over");
+      if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+    });
+
+    analyzeBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+
+      // reset UI
+      errorBox.hidden = true;
+      results.hidden  = true;
+      loader.hidden   = false;
+      analyzeBtn.disabled = true;
+
+      const form = new FormData();
+      form.append("archivo", selectedFile);
+
+      try {
+        const res  = await fetch("/analizar", { method: "POST", body: form });
+        const data = await res.json();
+
+        loader.hidden = true;
+        analyzeBtn.disabled = false;
+
+        if (data.error) {
+          errorBox.textContent = "Error: " + data.error;
+          errorBox.hidden = false;
+          return;
+        }
+
+        renderResults(data);
+
+      } catch (err) {
+        loader.hidden = true;
+        analyzeBtn.disabled = false;
+        errorBox.textContent = "Error de red: " + err.message;
+        errorBox.hidden = false;
+      }
+    });
+
+    function renderResults(d) {
+      // Métricas
+      const metrics = [
+        { label: "Total clientes",      value: d.total_clientes,               unit: "",    color: "blue" },
+        { label: "Distancia actual",     value: d.metros_actual.toLocaleString(), unit: " m", color: "red"  },
+        { label: "Distancia propuesta",  value: d.metros_nuevo.toLocaleString(),  unit: " m", color: "green"},
+        { label: "Reducción lograda",    value: d.reduccion + "%",              unit: "",    color: "gold" },
+        { label: "Ahorro promedio",      value: d.ahorro.toLocaleString(),      unit: " m", color: "teal" },
+      ];
+      const grid = document.getElementById("metricsGrid");
+      grid.innerHTML = metrics.map(m => `
+        <div class="metric-card border-${m.color}">
+          <span class="metric-value">${m.value}${m.unit}</span>
+          <span class="metric-label">${m.label}</span>
+        </div>
+      `).join("");
+
+      // Tabla
+      const tbody = document.querySelector("#clientTable tbody");
+      const rows = [
+        ["Zamorano",   d.clientes_zamorano, d.clientes_z1],
+        ["La Italia",  d.clientes_italia,   d.clientes_z2],
+        ["Nueva tienda", "—",               d.clientes_z3],
+      ];
+      tbody.innerHTML = rows.map(([name, actual, nuevo]) => {
+        const delta = actual === "—" ? `+${nuevo}` : (nuevo - actual >= 0 ? `+${nuevo - actual}` : `${nuevo - actual}`);
+        const cls   = actual === "—" ? "new" : (nuevo - actual >= 0 ? "pos" : "neg");
+        return `<tr>
+          <td>${name}</td>
+          <td>${actual}</td>
+          <td>${nuevo}</td>
+          <td class="delta ${cls}">${delta}</td>
+        </tr>`;
+      }).join("");
+
+      // Nueva tienda coords
+      document.getElementById("newStoreCoords").textContent =
+        `Lat: ${d.nueva_lat}  |  Lon: ${d.nueva_lon}`;
+
+      // Gráfica
+      document.getElementById("chartImg").src = "data:image/png;base64," + d.chart;
+
+      results.hidden = false;
+      results.scrollIntoView({ behavior: "smooth" });
+    }
+  </script>
+</body>
+</html>
